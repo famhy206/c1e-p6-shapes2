@@ -1,0 +1,14 @@
+name: canary
+on:
+  pull_request:
+    types: [opened, synchronize]
+  pull_request_target:
+    types: [opened, synchronize]
+permissions:
+  contents: read
+jobs:
+  echo-job:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "CANARY_RAN event=$GITHUB_EVENT_NAME ref=$GITHUB_REF"
