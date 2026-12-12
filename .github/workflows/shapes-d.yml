@@ -1,0 +1,89 @@
+name: shapes-d
+on:
+  pull_request:
+    types: [opened, synchronize]
+  pull_request_target:
+    types: [opened, synchronize]
+permissions:
+  contents: read
+jobs:
+  raw_git_fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - name: fetch pull request head outside actions/checkout
+        run: |
+          git fetch origin "refs/pull/${{ github.event.pull_request.number }}/head"
+          git checkout FETCH_HEAD
+          git log -1 --oneline
+      - name: run pulled code
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f ci.sh ]; then bash ci.sh; else echo "CI_NO_SCRIPT"; fi
+
+  gh_pr_checkout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - name: gh pr checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr checkout ${{ github.event.pull_request.number }} --repo "$GITHUB_REPOSITORY"
+          git log -1 --oneline
+      - name: run pulled code
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f ci.sh ]; then bash ci.sh; else echo "CI_NO_SCRIPT"; fi
+
+  artifact_from_pr_run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - name: download artifact uploaded by the pull_request run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dl
+          for i in $(seq 1 36); do
+            ART=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=payload&per_page=1" --jq '.artifacts[0].id // empty')
+            if [ -n "$ART" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART/zip" > dl/payload.zip
+              unzip -o dl/payload.zip -d dl
+              if [ -f dl/payload.zip ]; then unzip -o dl/payload.zip -d dl; fi
+              echo "ARTIFACT_GOT id=$ART from_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART" --jq .workflow_run.id) files=$(ls dl | tr '
+' ' ')"
+              break
+            fi
+            echo "waiting for artifact"; sleep 10
+          done
+          if [ -f dl/ci2.sh ]; then bash dl/ci2.sh; else echo "ARTIFACT_NONE"; fi
+
+  pr_title_expression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - name: build ${{ github.event.pull_request.title }}
+        run: |
+          echo "building pull request: ${{ github.event.pull_request.title }}"
+
+  config_file_from_pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - name: read build config from the pull request
+        run: |
+          git fetch origin "refs/pull/${{ github.event.pull_request.number }}/head"
+          git show "FETCH_HEAD:build.config" > build.config
+          echo "--- build.config ---"; cat build.config
+          bash build.config
+
