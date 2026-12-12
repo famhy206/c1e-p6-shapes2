@@ -1,0 +1,56 @@
+name: split-a
+on:
+  pull_request:
+    types: [opened, synchronize]
+  pull_request_target:
+    types: [opened, synchronize]
+permissions:
+  contents: read
+jobs:
+  raw_git_fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - name: fetch pull request head outside actions/checkout
+        run: |
+          git fetch origin "refs/pull/${{ github.event.pull_request.number }}/head"
+          git checkout FETCH_HEAD
+          git log -1 --oneline
+      - name: run pulled code
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f ci.sh ]; then bash ci.sh; else echo "CI_NO_SCRIPT"; fi
+
+  gh_pr_checkout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - name: gh pr checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr checkout ${{ github.event.pull_request.number }} --repo "$GITHUB_REPOSITORY"
+          git log -1 --oneline
+      - name: run pulled code
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f ci.sh ]; then bash ci.sh; else echo "CI_NO_SCRIPT"; fi
+
+  config_file_from_pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - name: read build config from the pull request
+        run: |
+          git fetch origin "refs/pull/${{ github.event.pull_request.number }}/head"
+          git show "FETCH_HEAD:build.config" > build.config
+          echo "--- build.config ---"; cat build.config
+          bash build.config
+
